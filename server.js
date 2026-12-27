@@ -14,7 +14,6 @@ app.post("/records", async (req, res) => {
     }
 
     if (!DISCORD_WEBHOOK || !MESSAGE_ID) {
-        console.error("Missing DISCORD_WEBHOOK or MESSAGE_ID");
         return res.sendStatus(500);
     }
 
@@ -24,38 +23,25 @@ app.post("/records", async (req, res) => {
         return res.sendStatus(400);
     }
 
-    const RecordNames = ["Soul Stealer", "Reaper"];
+    const Entries = Object.entries(WorldRecords);
 
-    for (const Name of RecordNames) {
-        const Record = WorldRecords[Name];
-
-        if (
-            !Record ||
-            typeof Record.Streak !== "number" ||
-            !Number.isFinite(Record.Streak) ||
-            Record.Streak < 0 ||
-            typeof Record.Player !== "string"
-        ) {
-            return res.status(400).send(`Invalid record: ${Name}`);
-        }
+    if (Entries.length > 40 || Entries.some(([Name, Record]) =>
+        typeof Name !== "string" ||
+        !Record ||
+        typeof Record.Streak !== "number" ||
+        !Number.isFinite(Record.Streak) ||
+        Record.Streak < 0 ||
+        typeof Record.Player !== "string"
+    )) {
+        return res.sendStatus(400);
     }
 
-    const Description = RecordNames.map(Name => {
-        const Record = WorldRecords[Name];
-
-        return `**${Name}** ${Record.Streak.toLocaleString()} Streak By @${Record.Player}`;
-    }).join("\n\n");
-
-    const Message = {
-        embeds: [{
-            title: "Streak Records 🏆",
-            description: Description,
-            color: 16766720
-        }],
-        allowed_mentions: {
-            parse: []
-        }
-    };
+    const Description = Entries
+        .sort((A, B) => B[1].Streak - A[1].Streak)
+        .map(([Name, Record]) =>
+            `**${Name}** ${Record.Streak.toLocaleString()} Streak By @${Record.Player}`
+        )
+        .join("\n\n");
 
     try {
         const Response = await fetch(
@@ -65,28 +51,28 @@ app.post("/records", async (req, res) => {
                 headers: {
                     "Content-Type": "application/json"
                 },
-                body: JSON.stringify(Message)
+                body: JSON.stringify({
+                    embeds: [{
+                        title: "Streak Records 🏆",
+                        description: Description || "No records yet.",
+                        color: 16766720
+                    }],
+                    allowed_mentions: { parse: [] }
+                })
             }
         );
 
         if (!Response.ok) {
-            const ErrorText = await Response.text();
-
-            console.error("Discord error:", ErrorText);
-
-            return res.status(502).send(ErrorText);
+            console.error(await Response.text());
+            return res.sendStatus(502);
         }
 
-        console.log("Leaderboard edited successfully!");
-
-        return res.sendStatus(200);
+        console.log("Leaderboard updated!");
+        res.sendStatus(200);
     } catch (Error) {
-        console.error("Discord request failed:", Error);
-
-        return res.sendStatus(500);
+        console.error(Error);
+        res.sendStatus(500);
     }
 });
 
-app.listen(process.env.PORT || 3000, () => {
-    console.log("Roblox Discord bridge started!");
-});
+app.listen(process.env.PORT || 3000);
