@@ -19,14 +19,10 @@ app.get("/", (req, res) => {
 app.post("/records", async (req, res) => {
     try {
         if (!API_KEY || req.headers["x-api-key"] !== API_KEY) {
-            return res.status(401).json({
-                error: "Invalid API key"
-            });
+            return res.status(401).json({ error: "Invalid API key" });
         }
 
         if (!DISCORD_WEBHOOK || !MESSAGE_ID) {
-            console.error("Missing DISCORD_WEBHOOK or MESSAGE_ID");
-
             return res.status(500).json({
                 error: "Missing Discord configuration"
             });
@@ -34,45 +30,34 @@ app.post("/records", async (req, res) => {
 
         let WorldRecords = req.body?.WorldRecords;
 
-        if (!WorldRecords || typeof WorldRecords !== "object") {
-            console.error("Invalid payload:", req.body);
+        if (Array.isArray(WorldRecords) && WorldRecords.length === 0) {
+            WorldRecords = {};
+        }
+
+        if (!WorldRecords || typeof WorldRecords !== "object" || Array.isArray(WorldRecords)) {
+            console.error("Invalid WorldRecords:", req.body);
 
             return res.status(400).json({
                 error: "Invalid WorldRecords"
             });
         }
 
-        if (Array.isArray(WorldRecords)) {
-            if (WorldRecords.length !== 0) {
-                return res.status(400).json({
-                    error: "Invalid WorldRecords"
-                });
-            }
-
-            WorldRecords = {};
-        }
-
         const Fields = Object.entries(WorldRecords)
-            .filter(([GloveName, Record]) => {
-                return typeof GloveName === "string"
-                    && Record
-                    && typeof Record === "object"
-                    && !Array.isArray(Record)
-                    && Number.isFinite(Number(Record.Streak))
-                    && Number(Record.Streak) > 0;
-            })
-            .sort((A, B) => {
-                return Number(B[1].Streak) - Number(A[1].Streak);
-            })
+            .filter(([GloveName, Record]) =>
+                typeof GloveName === "string" &&
+                Record &&
+                typeof Record === "object" &&
+                !Array.isArray(Record) &&
+                Number.isFinite(Number(Record.Streak)) &&
+                Number(Record.Streak) > 0
+            )
+            .sort((A, B) => Number(B[1].Streak) - Number(A[1].Streak))
+            .slice(0, 25)
             .map(([GloveName, Record]) => ({
                 name: `🏆 ${GloveName.slice(0, 256)}`,
                 value: `**${Number(Record.Streak).toLocaleString()} Streak**\nBy **${String(Record.Player || "Unknown").slice(0, 100)}**`,
                 inline: false
             }));
-
-        if (Fields.length > 25) {
-            Fields.length = 25;
-        }
 
         const Embed = {
             title: "Streak Records 🏆",
@@ -92,7 +77,7 @@ app.post("/records", async (req, res) => {
         const WebhookURL = new URL(DISCORD_WEBHOOK);
 
         WebhookURL.pathname = WebhookURL.pathname.replace(/\/$/, "") + `/messages/${MESSAGE_ID}`;
-        WebhookURL.searchParams.set("wait", "true");
+        WebhookURL.search = "";
 
         const Response = await fetch(WebhookURL, {
             method: "PATCH",
@@ -100,7 +85,9 @@ app.post("/records", async (req, res) => {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                embeds: [Embed]
+                embeds: [Embed],
+                content: "",
+                attachments: []
             }),
             signal: AbortSignal.timeout(15000)
         });
@@ -117,7 +104,7 @@ app.post("/records", async (req, res) => {
             });
         }
 
-        console.log("Discord leaderboard updated successfully!");
+        console.log("Leaderboard updated:", Fields.length, "records");
 
         return res.status(200).json({
             success: true,
