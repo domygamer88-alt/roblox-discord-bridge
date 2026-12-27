@@ -6,12 +6,16 @@ app.use(express.json());
 
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 const API_KEY = process.env.API_KEY;
-
-let MessageId = process.env.MESSAGE_ID || null;
+const MESSAGE_ID = process.env.MESSAGE_ID;
 
 app.post("/records", async (req, res) => {
-    if (req.headers["x-api-key"] !== API_KEY) {
+    if (!API_KEY || req.headers["x-api-key"] !== API_KEY) {
         return res.sendStatus(401);
+    }
+
+    if (!DISCORD_WEBHOOK || !MESSAGE_ID) {
+        console.error("Missing DISCORD_WEBHOOK or MESSAGE_ID");
+        return res.sendStatus(500);
     }
 
     const WorldRecords = req.body.WorldRecords;
@@ -20,79 +24,69 @@ app.post("/records", async (req, res) => {
         return res.sendStatus(400);
     }
 
-    const Entries = Object.entries(WorldRecords);
+    const RecordNames = ["Soul Stealer", "Reaper"];
 
-    if (Entries.length === 0 || Entries.length > 40 ||
-        Entries.some(([Name, Value]) =>
-            typeof Name !== "string" ||
-            typeof Value !== "number" ||
-            !Number.isFinite(Value) ||
-            Value < 0
-        )) {
-        return res.sendStatus(400);
+    for (const Name of RecordNames) {
+        const Record = WorldRecords[Name];
+
+        if (
+            !Record ||
+            typeof Record.Streak !== "number" ||
+            !Number.isFinite(Record.Streak) ||
+            Record.Streak < 0 ||
+            typeof Record.Player !== "string"
+        ) {
+            return res.status(400).send(`Invalid record: ${Name}`);
+        }
     }
 
-    const SortedRecords = Entries.sort((A, B) => B[1] - A[1]);
+    const Description = RecordNames.map(Name => {
+        const Record = WorldRecords[Name];
 
-    const Description = SortedRecords.map(
-        ([Name, Value], Index) =>
-            `**${Index + 1}. ${Name}** — ${Value.toLocaleString()}`
-    ).join("\n");
+        return `**${Name}** ${Record.Streak.toLocaleString()} Streak By @${Record.Player}`;
+    }).join("\n\n");
 
     const Message = {
         embeds: [{
-            title: "🏆 WORLD RECORDS",
+            title: "Streak Records 🏆",
             description: Description,
-            color: 16766720,
-            footer: {
-                text: "Roblox World Records"
-            }
-        }]
+            color: 16766720
+        }],
+        allowed_mentions: {
+            parse: []
+        }
     };
 
     try {
-        let Response;
-
-        if (MessageId) {
-            Response = await fetch(
-                `${DISCORD_WEBHOOK}/messages/${MessageId}`,
-                {
-                    method: "PATCH",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(Message)
-                }
-            );
-        } else {
-            Response = await fetch(
-                `${DISCORD_WEBHOOK}?wait=true`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(Message)
-                }
-            );
-
-            if (Response.ok) {
-                const Data = await Response.json();
-                MessageId = Data.id;
-                console.log("SAVE THIS MESSAGE_ID:", MessageId);
+        const Response = await fetch(
+            `${DISCORD_WEBHOOK}/messages/${MESSAGE_ID}`,
+            {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(Message)
             }
-        }
+        );
 
         if (!Response.ok) {
-            console.error(await Response.text());
-            return res.sendStatus(502);
+            const ErrorText = await Response.text();
+
+            console.error("Discord error:", ErrorText);
+
+            return res.status(502).send(ErrorText);
         }
 
-        res.sendStatus(200);
+        console.log("Leaderboard edited successfully!");
+
+        return res.sendStatus(200);
     } catch (Error) {
-        console.error(Error);
-        res.sendStatus(500);
+        console.error("Discord request failed:", Error);
+
+        return res.sendStatus(500);
     }
 });
 
-app.listen(process.env.PORT || 3000);
+app.listen(process.env.PORT || 3000, () => {
+    console.log("Roblox Discord bridge started!");
+});
