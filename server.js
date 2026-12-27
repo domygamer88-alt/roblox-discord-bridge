@@ -14,14 +14,40 @@ app.post("/records", async (req, res) => {
         return res.sendStatus(401);
     }
 
-    const { Streak } = req.body;
+    const WorldRecords = req.body.WorldRecords;
 
-    if (typeof Streak !== "number") {
+    if (!WorldRecords || typeof WorldRecords !== "object" || Array.isArray(WorldRecords)) {
         return res.sendStatus(400);
     }
 
+    const Entries = Object.entries(WorldRecords);
+
+    if (Entries.length === 0 || Entries.length > 40 ||
+        Entries.some(([Name, Value]) =>
+            typeof Name !== "string" ||
+            typeof Value !== "number" ||
+            !Number.isFinite(Value) ||
+            Value < 0
+        )) {
+        return res.sendStatus(400);
+    }
+
+    const SortedRecords = Entries.sort((A, B) => B[1] - A[1]);
+
+    const Description = SortedRecords.map(
+        ([Name, Value], Index) =>
+            `**${Index + 1}. ${Name}** — ${Value.toLocaleString()}`
+    ).join("\n");
+
     const Message = {
-        content: `🏆 **CURRENT WORLD RECORD**\n\n# ${Streak.toLocaleString()}`
+        embeds: [{
+            title: "🏆 WORLD RECORDS",
+            description: Description,
+            color: 16766720,
+            footer: {
+                text: "Roblox World Records"
+            }
+        }]
     };
 
     try {
