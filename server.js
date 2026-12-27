@@ -55,7 +55,7 @@ app.post("/records", async (req, res) => {
             .slice(0, 25)
             .map(([GloveName, Record]) => ({
                 name: `🏆 ${GloveName.slice(0, 256)}`,
-                value: `**${Number(Record.Streak).toLocaleString()} Streak**\nBy **${String(Record.Player || "Unknown").slice(0, 100)}**`,
+                value: `**${Number(Record.Streak).toLocaleString()} Streak** By **${String(Record.Player || "Unknown").slice(0, 100)} 🎉**`,
                 inline: false
             }));
 
