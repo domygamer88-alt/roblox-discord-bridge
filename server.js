@@ -10,44 +10,79 @@ const API_KEY = process.env.API_KEY;
 const DISCORD_WEBHOOK = process.env.DISCORD_WEBHOOK;
 const MESSAGE_ID = process.env.MESSAGE_ID;
 
+
+app.get("/", (req, res) => {
+    res.send("Roblox Discord Bridge is running!");
+});
+
+
 app.post("/records", async (req, res) => {
     try {
         if (!API_KEY || req.headers["x-api-key"] !== API_KEY) {
-            return res.status(401).json({ error: "Invalid API key" });
+            return res.status(401).json({
+                error: "Invalid API key"
+            });
         }
 
         if (!DISCORD_WEBHOOK || !MESSAGE_ID) {
-            return res.status(500).json({ error: "Missing Discord configuration" });
+            console.error("Missing DISCORD_WEBHOOK or MESSAGE_ID");
+
+            return res.status(500).json({
+                error: "Missing Discord configuration"
+            });
         }
 
-        const WorldRecords = req.body?.WorldRecords;
+        let WorldRecords = req.body?.WorldRecords;
 
-        if (!WorldRecords || typeof WorldRecords !== "object" || Array.isArray(WorldRecords)) {
-            return res.status(400).json({ error: "Invalid WorldRecords" });
+        if (!WorldRecords || typeof WorldRecords !== "object") {
+            console.error("Invalid payload:", req.body);
+
+            return res.status(400).json({
+                error: "Invalid WorldRecords"
+            });
+        }
+
+        if (Array.isArray(WorldRecords)) {
+            if (WorldRecords.length !== 0) {
+                return res.status(400).json({
+                    error: "Invalid WorldRecords"
+                });
+            }
+
+            WorldRecords = {};
         }
 
         const Fields = Object.entries(WorldRecords)
-            .filter(([GloveName, Record]) =>
-                typeof GloveName === "string" &&
-                Record &&
-                typeof Record === "object" &&
-                Number.isFinite(Number(Record.Streak)) &&
-                Number(Record.Streak) > 0
-            )
-            .sort((A, B) => Number(B[1].Streak) - Number(A[1].Streak))
+            .filter(([GloveName, Record]) => {
+                return typeof GloveName === "string"
+                    && Record
+                    && typeof Record === "object"
+                    && !Array.isArray(Record)
+                    && Number.isFinite(Number(Record.Streak))
+                    && Number(Record.Streak) > 0;
+            })
+            .sort((A, B) => {
+                return Number(B[1].Streak) - Number(A[1].Streak);
+            })
             .map(([GloveName, Record]) => ({
-                name: `🏆 ${GloveName}`,
+                name: `🏆 ${GloveName.slice(0, 256)}`,
                 value: `**${Number(Record.Streak).toLocaleString()} Streak**\nBy **${String(Record.Player || "Unknown").slice(0, 100)}**`,
                 inline: false
             }));
 
+        if (Fields.length > 25) {
+            Fields.length = 25;
+        }
+
         const Embed = {
             title: "Streak Records 🏆",
             color: 0xFFD700,
-            fields: Fields.length > 0 ? Fields : [{
-                name: "No Records Yet",
-                value: "No records have been achieved yet."
-            }],
+            fields: Fields.length > 0
+                ? Fields
+                : [{
+                    name: "No Records Yet",
+                    value: "No records have been achieved yet."
+                }],
             footer: {
                 text: "Global World Records"
             },
@@ -55,6 +90,7 @@ app.post("/records", async (req, res) => {
         };
 
         const WebhookURL = new URL(DISCORD_WEBHOOK);
+
         WebhookURL.pathname = WebhookURL.pathname.replace(/\/$/, "") + `/messages/${MESSAGE_ID}`;
         WebhookURL.searchParams.set("wait", "true");
 
@@ -81,9 +117,12 @@ app.post("/records", async (req, res) => {
             });
         }
 
-        console.log("Discord leaderboard updated!");
+        console.log("Discord leaderboard updated successfully!");
 
-        return res.status(200).json({ success: true });
+        return res.status(200).json({
+            success: true,
+            records: Fields.length
+        });
 
     } catch (Error) {
         console.error("Leaderboard update failed:", Error);
@@ -94,9 +133,6 @@ app.post("/records", async (req, res) => {
     }
 });
 
-app.get("/", (req, res) => {
-    res.send("Roblox Discord Bridge is running!");
-});
 
 app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
